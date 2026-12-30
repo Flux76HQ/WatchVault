@@ -3847,7 +3847,7 @@
     "behavior": "Authorized users can invoke the existing DEL /titles/:param operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "catalog.manage"
       ],
       "scopes": [
         "personal",

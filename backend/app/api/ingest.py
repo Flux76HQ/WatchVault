@@ -16,7 +16,7 @@ from ..ingest import (ingest_events, prune_connection_libraries,
                       delete_episode_watch, delete_movie_watch, delete_title)
 from ..ingest.adapters import get_adapter
 from ..ingest.calendar import refresh_calendar
-from ..auth.sessions import current_user, require_perm
+from ..auth.sessions import current_user, has_perm, require_perm
 from ..catalog import get_or_create_movie_by_tmdb
 from ..plugins import enrich_title, runtime
 from ._common import household_user_ids, poster_url, scope_user_ids
@@ -708,6 +708,24 @@ def mark_season_watched(title_id: str, season: int):
     return jsonify({"ok": True, **result})
 
 
+def _removal_scope() -> list[str] | None:
+    """Profiles whose watch history the caller may remove from. With
+    ``catalog.manage`` this is the ``?profile=`` scope (default: the whole
+    household). Everyone else manages only their own profile: the household
+    scope narrows to it, and naming another profile returns ``None``."""
+    user = current_user()
+    if has_perm(user, "catalog.manage"):
+        return scope_user_ids()
+    profile = request.args.get("profile")
+    if profile and profile not in ("all", "household") and str(profile) != str(user["id"]):
+        return None
+    return [user["id"]]
+
+
+def _other_profile_forbidden():
+    return jsonify({"error": "forbidden", "needs": "catalog.manage"}), 403
+
+
 @bp.delete("/episodes/<episode_id>/watch")
 @require_perm("ingest.write")
 def remove_episode_watch(episode_id: str):
@@ -718,7 +736,10 @@ def remove_episode_watch(episode_id: str):
         date = dt.date.fromisoformat((request.args.get("date") or "").strip())
     except ValueError:
         return jsonify({"error": "valid date required"}), 400
-    result = delete_episode_watch(scope_user_ids(), episode_id, date)
+    scope = _removal_scope()
+    if scope is None:
+        return _other_profile_forbidden()
+    result = delete_episode_watch(scope, episode_id, date)
     if result.get("status") == "no_episode":
         return jsonify({"error": "episode not found"}), 404
     return jsonify({"ok": True, **result})
@@ -734,16 +755,20 @@ def remove_title_watch(title_id: str):
         date = dt.date.fromisoformat((request.args.get("date") or "").strip())
     except ValueError:
         return jsonify({"error": "valid date required"}), 400
-    result = delete_movie_watch(scope_user_ids(), title_id, date)
+    scope = _removal_scope()
+    if scope is None:
+        return _other_profile_forbidden()
+    result = delete_movie_watch(scope, title_id, date)
     return jsonify({"ok": True, **result})
 
 
 @bp.delete("/titles/<title_id>")
-@require_perm("ingest.write")
+@require_perm("catalog.manage")
 def delete_title_endpoint(title_id: str):
     """Expert-mode action: permanently remove a whole title (and every watch
     event referencing it) from the database, then rebuild affected aggregates.
-    The frontend gates the long-press that reaches this on ``prefs.expert``."""
+    Titles are shared by the household, so this is an admin action. The frontend
+    gates the long-press that reaches this on ``prefs.expert``."""
     result = delete_title(title_id)
     if result.get("status") == "no_title":
         return jsonify({"error": "title not found"}), 404

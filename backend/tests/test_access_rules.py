@@ -1,4 +1,4 @@
-"""Access rules for source connections.
+"""Access rules for connections, shared titles and per-profile watch history.
 
 DB-free: the resolved user and the database helpers are replaced by fakes, so
 only the permission checks and the config handling of the routes are exercised."""
@@ -113,3 +113,53 @@ def test_library_discovery_does_not_echo_upstream_errors(monkeypatch, store):
         assert resp.status_code == 400
         assert "internal-detail" not in resp.get_data(as_text=True)
 
+
+# ── Shared titles and other profiles' history ───────────────────────────────
+
+def test_member_cannot_delete_a_shared_title(monkeypatch):
+    called = []
+    monkeypatch.setattr(ingest, "delete_title", lambda tid: called.append(tid) or {"status": "ok"})
+    resp = _client(monkeypatch, MEMBER).delete("/api/titles/t1")
+    assert resp.status_code == 403
+    assert resp.get_json()["needs"] == "catalog.manage"
+    assert called == []
+
+
+def test_admin_can_delete_a_shared_title(monkeypatch):
+    monkeypatch.setattr(ingest, "delete_title", lambda tid: {"status": "ok", "removed_events": 3})
+    assert _client(monkeypatch, ADMIN).delete("/api/titles/t1").status_code == 200
+
+
+@pytest.fixture
+def removals(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ingest, "delete_movie_watch",
+                        lambda ids, *a: seen.append(list(ids)) or {"status": "ok"})
+    monkeypatch.setattr(ingest, "delete_episode_watch",
+                        lambda ids, *a: seen.append(list(ids)) or {"status": "ok"})
+    return seen
+
+
+@pytest.mark.parametrize("path", ["/api/titles/t1/watch", "/api/episodes/e1/watch"])
+def test_member_removes_only_own_watch_history(monkeypatch, removals, path):
+    client = _client(monkeypatch, MEMBER)
+    assert client.delete(f"{path}?date=2026-01-02").status_code == 200
+    assert client.delete(f"{path}?date=2026-01-02&profile=all").status_code == 200
+    assert client.delete(f"{path}?date=2026-01-02&profile=u-member").status_code == 200
+    assert removals == [["u-member"]] * 3
+
+
+@pytest.mark.parametrize("path", ["/api/titles/t1/watch", "/api/episodes/e1/watch"])
+def test_member_cannot_remove_another_profiles_watch_history(monkeypatch, removals, path):
+    resp = _client(monkeypatch, MEMBER).delete(f"{path}?date=2026-01-02&profile=u-other")
+    assert resp.status_code == 403
+    assert resp.get_json()["needs"] == "catalog.manage"
+    assert removals == []
+
+
+@pytest.mark.parametrize("path", ["/api/titles/t1/watch", "/api/episodes/e1/watch"])
+def test_admin_keeps_household_wide_removal(monkeypatch, removals, path):
+    client = _client(monkeypatch, ADMIN)
+    assert client.delete(f"{path}?date=2026-01-02").status_code == 200
+    assert client.delete(f"{path}?date=2026-01-02&profile=u-other").status_code == 200
+    assert removals == [HOUSEHOLD, ["u-other"]]
