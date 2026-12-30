@@ -349,7 +349,8 @@ Open `.env` and set at least the secrets. The most important variables:
 | `RP_ORIGINS` | Allowed passkey origin(s) | Full origin, e.g. `https://watchvault.example.com` |
 | `WEB_PORT` | Public port published on the host | `7210` (change if taken) |
 | `DATA_PATH` | Host folder for persistent data | `./data` or an absolute path |
-| `REGISTRATION_INVITE_CODE` | Optional gate for sign-ups | Leave empty to allow open registration |
+| `REGISTRATION_INVITE_CODE` | Invite code for self-registration after the first account | A code you share with your household; leave empty to keep registration closed |
+| `ALLOW_OPEN_REGISTRATION` | Lets anyone who can reach the server register without an invite code | `false` (default). Only set `true` on a trusted network; ignored when an invite code is set |
 | `TMDB_API_KEY` | Optional poster/genre/cast enrichment | A free TMDB key (or set it later in the UI) |
 
 Everything else has sane defaults. The internal ports (`API_PORT`, `MCP_PORT`) never need
@@ -364,6 +365,10 @@ docker compose up -d
 Open **http://&lt;host&gt;:7210**. The **first** person to register creates the household and
 becomes the admin — **save the recovery codes** shown on sign-up (they're the only way back
 in if you lose every passkey). Add the other family members from **Settings → Household**.
+
+After the first account, the sign-up form only works with the `REGISTRATION_INVITE_CODE` you
+configured. Without an invite code, registration is closed (unless you set
+`ALLOW_OPEN_REGISTRATION=true`) and the admin adds members from **Settings → Household**.
 
 Optionally set `TMDB_API_KEY` now or later in **Settings → Plugins** to enrich titles with
 posters, genres and cast.
