@@ -123,6 +123,11 @@ def require_auth(fn):
     return wrapper
 
 
+def has_perm(user: dict, key: str) -> bool:
+    perms = user.get("permissions", set())
+    return "*" in perms or key in perms
+
+
 def require_perm(key: str):
     def deco(fn):
         @functools.wraps(fn)
@@ -130,8 +135,7 @@ def require_perm(key: str):
             user = resolve_current_user()
             if not user:
                 return jsonify({"error": "unauthorized"}), 401
-            perms = user.get("permissions", set())
-            if "*" not in perms and key not in perms:
+            if not has_perm(user, key):
                 return jsonify({"error": "forbidden", "needs": key}), 403
             return fn(*args, **kwargs)
         return wrapper

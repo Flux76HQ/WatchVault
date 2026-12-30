@@ -3030,7 +3030,7 @@
     "behavior": "Authorized users can invoke the existing DEL /connections/:param operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3116,7 +3116,7 @@
     "behavior": "Authorized users can invoke the existing POST /connections operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3159,7 +3159,7 @@
     "behavior": "Authorized users can invoke the existing POST /connections/libraries operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3202,7 +3202,7 @@
     "behavior": "Authorized users can invoke the existing POST /connections/:param/clear operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3331,7 +3331,7 @@
     "behavior": "Authorized users can invoke the existing POST /connections/:param/trakt-authorize operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3374,7 +3374,7 @@
     "behavior": "Authorized users can invoke the existing POST /connections/trakt/device-code operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3417,7 +3417,7 @@
     "behavior": "Authorized users can invoke the existing POST /connections/trakt/device-token operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
@@ -3503,7 +3503,7 @@
     "behavior": "Authorized users can invoke the existing PUT /connections/:param operation and receive its current reconciliation or feedback behavior.",
     "dimensions": {
       "permissions": [
-        "ingest.write"
+        "connections.manage"
       ],
       "scopes": [
         "personal",
