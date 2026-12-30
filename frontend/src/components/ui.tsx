@@ -171,7 +171,7 @@ export function Poster({
   const delId =
     titleId ?? enrichId ??
     (to ? to.match(/^\/title\/([^/?#]+)/)?.[1] ?? null : null);
-  const canDelete = !!(prefs.expert && delId);
+  const canDelete = !!(prefs.expert && can("catalog.manage") && delId);
   // Renaming, poster upload and moving to/from Unknown all need catalogue write.
   const canManage = !!(can("ingest.write") && delId);
   // Hiding from the "still to watch" block is a personal action, available to

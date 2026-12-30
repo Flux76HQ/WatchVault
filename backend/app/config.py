@@ -9,6 +9,10 @@ def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+def _flag(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
 class Config:
     def __init__(self) -> None:
         self.APP_ENV = os.environ.get("APP_ENV", "production")
@@ -29,6 +33,9 @@ class Config:
         self.SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "24"))
         self.SESSION_COOKIE = "wv_session"
         self.REGISTRATION_INVITE_CODE = os.environ.get("REGISTRATION_INVITE_CODE", "")
+        # Once the first account exists, registering needs the invite code. With
+        # no invite code set, registration is closed unless this is switched on.
+        self.ALLOW_OPEN_REGISTRATION = _flag(os.environ.get("ALLOW_OPEN_REGISTRATION", ""))
 
         # Metadata
         self.TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "")

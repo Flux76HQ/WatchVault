@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import json
 import uuid
 
@@ -109,10 +110,17 @@ def register_begin():
     if not display_name:
         return jsonify({"error": "display_name required"}), 400
 
+    # The first account bootstraps the household. After that a configured invite
+    # code is always required; without one, registration stays closed unless the
+    # operator enabled ALLOW_OPEN_REGISTRATION (admins add members in the app).
     first_user = _household_count() == 0
-    if not first_user and cfg.REGISTRATION_INVITE_CODE:
-        if body.get("invite_code") != cfg.REGISTRATION_INVITE_CODE:
-            return jsonify({"error": "invalid invite code"}), 403
+    if not first_user:
+        if cfg.REGISTRATION_INVITE_CODE:
+            supplied = str(body.get("invite_code") or "")
+            if not hmac.compare_digest(supplied.encode(), cfg.REGISTRATION_INVITE_CODE.encode()):
+                return jsonify({"error": "invalid invite code"}), 403
+        elif not cfg.ALLOW_OPEN_REGISTRATION:
+            return jsonify({"error": "registration is closed"}), 403
 
     new_id = uuid.uuid4()
     options = generate_registration_options(

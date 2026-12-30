@@ -345,7 +345,7 @@ function Connections({ providers, connections, reload }: {
         <IconRefresh width={20} height={20} />
         <span className="headline">{t("imports.apiConnections")}</span>
         <div className="spacer" />
-        {can("ingest.write") && apiProviders.length > 0 && (
+        {can("connections.manage") && apiProviders.length > 0 && (
           <button className="btn-ghost btn-sm" onClick={() => setAdding((a) => !a)}>
             <IconPlus width={16} height={16} /> {t("common.add")}
           </button>
@@ -465,7 +465,7 @@ function Connections({ providers, connections, reload }: {
                     {t("imports.runningSeries")}
                   </button>
                 )}
-                {can("ingest.write") && (
+                {can("connections.manage") && (
                   <>
                     {providerSupportsLibraries(c.provider_key) && (
                       <button className="btn-ghost btn-sm" disabled={editBusy && editing === c.id}
@@ -485,9 +485,15 @@ function Connections({ providers, connections, reload }: {
                         {t("imports.traktReauthorize")}
                       </button>
                     )}
-                    <button className="btn-ghost btn-sm" disabled={busy === c.id} onClick={() => sync(c.id)}>
-                      {busy === c.id ? "…" : <><IconRefresh width={15} height={15} /> {t("imports.sync")}</>}
-                    </button>
+                  </>
+                )}
+                {can("ingest.write") && (
+                  <button className="btn-ghost btn-sm" disabled={busy === c.id} onClick={() => sync(c.id)}>
+                    {busy === c.id ? "…" : <><IconRefresh width={15} height={15} /> {t("imports.sync")}</>}
+                  </button>
+                )}
+                {can("connections.manage") && (
+                  <>
                     <button className="btn-ghost btn-sm" disabled={busy === c.id} onClick={() => clearItems(c.id)}>
                       {t("imports.clearItems")}
                     </button>

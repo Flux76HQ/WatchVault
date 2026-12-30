@@ -16,7 +16,7 @@ from ..ingest import (ingest_events, prune_connection_libraries,
                       delete_episode_watch, delete_movie_watch, delete_title)
 from ..ingest.adapters import get_adapter
 from ..ingest.calendar import refresh_calendar
-from ..auth.sessions import current_user, require_perm
+from ..auth.sessions import current_user, has_perm, require_perm
 from ..catalog import get_or_create_movie_by_tmdb
 from ..plugins import enrich_title, runtime
 from ._common import household_user_ids, poster_url, scope_user_ids
@@ -131,7 +131,7 @@ def list_connections():
 
 
 @bp.get("/connections/<conn_id>/libraries")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def connection_libraries(conn_id: str):
     """List libraries for an existing connection using its stored credentials, plus
     the currently selected subset — so the edit UI never has to handle secrets."""
@@ -147,8 +147,9 @@ def connection_libraries(conn_id: str):
     config = conn["config"] or {}
     try:
         libraries = get_adapter(conn["adapter"]).list_libraries(config)
-    except Exception as exc:  # noqa: BLE001
-        return jsonify({"error": f"could not load libraries: {exc}"}), 400
+    except Exception as exc:  # noqa: BLE001 — upstream details stay out of the response
+        logger.warning("could not load libraries for connection %s (%s)", conn_id, type(exc).__name__)
+        return jsonify({"error": "could not load libraries"}), 400
     selected = config.get("library_ids") or []
     if isinstance(selected, str):
         selected = [selected]
@@ -156,7 +157,7 @@ def connection_libraries(conn_id: str):
 
 
 @bp.get("/connections/<conn_id>/accounts")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def connection_accounts(conn_id: str):
     """List the source accounts (Plex users) for a connection plus the current
     account→profile mapping, so the edit UI can attribute synced history per user.
@@ -172,8 +173,9 @@ def connection_accounts(conn_id: str):
         return jsonify({"error": "not found"}), 404
     try:
         accounts = get_adapter(conn["adapter"]).list_accounts(conn["config"] or {})
-    except Exception as exc:  # noqa: BLE001
-        return jsonify({"error": f"could not load accounts: {exc}"}), 400
+    except Exception as exc:  # noqa: BLE001 — upstream details stay out of the response
+        logger.warning("could not load accounts for connection %s (%s)", conn_id, type(exc).__name__)
+        return jsonify({"error": "could not load accounts"}), 400
     rows = query_all(
         "SELECT account_label, user_id FROM scrobble_account_map "
         "WHERE household_id = %s AND source = %s",
@@ -189,7 +191,7 @@ def connection_accounts(conn_id: str):
 
 
 @bp.post("/connections/libraries")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def discover_libraries():
     """List the libraries available for a given provider + connection config,
     so the user can pick which ones to sync before saving the connection."""
@@ -200,13 +202,14 @@ def discover_libraries():
     try:
         adapter = get_adapter(provider["adapter"])
         libraries = adapter.list_libraries(body.get("config") or {})
-    except Exception as exc:  # noqa: BLE001
-        return jsonify({"error": f"could not load libraries: {exc}"}), 400
+    except Exception as exc:  # noqa: BLE001 — upstream details stay out of the response
+        logger.warning("could not load libraries for provider %s (%s)", provider["key"], type(exc).__name__)
+        return jsonify({"error": "could not load libraries"}), 400
     return jsonify({"libraries": libraries})
 
 
 @bp.post("/connections")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def create_connection():
     user = current_user()
     body = request.get_json(force=True, silent=True) or {}
@@ -224,8 +227,21 @@ def create_connection():
     return jsonify({"ok": True, "id": str(row["id"])})
 
 
+def _secrets_required_for(adapter, old_config: dict, patch: dict) -> list[str]:
+    """Secret fields an edit must supply itself. Stored credentials belong to the
+    stored server address: when an edit changes an address field, every secret
+    field has to be re-entered in the same request instead of being carried over."""
+    fields = getattr(adapter, "config_fields", None) or []
+    address_keys = [f["key"] for f in fields if f.get("type") == "url"]
+    secret_keys = [f["key"] for f in fields if f.get("type") == "password"]
+    if not any(k in patch and patch[k] != old_config.get(k) for k in address_keys):
+        return []
+    return [k for k in secret_keys
+            if not (isinstance(patch.get(k), str) and patch[k].strip())]
+
+
 @bp.put("/connections/<conn_id>")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def update_connection(conn_id: str):
     """Edit a connection's name/config. When the selected library subset changes,
     reset the sync cursor (so the next sync re-pulls and re-tags) and immediately
@@ -243,6 +259,11 @@ def update_connection(conn_id: str):
 
     old_config = conn["config"] or {}
     patch = body.get("config")
+    if isinstance(patch, dict):
+        missing = _secrets_required_for(get_adapter(conn["adapter"]), old_config, patch)
+        if missing:
+            return jsonify({"error": "changing the server address requires entering "
+                                     "the credentials again", "fields": missing}), 400
     # Merge so the client can change just the library subset without resending secrets.
     new_config = {**old_config, **patch} if isinstance(patch, dict) else old_config
     name = body.get("name") or conn["name"]
@@ -265,7 +286,7 @@ def update_connection(conn_id: str):
 
 
 @bp.post("/connections/<conn_id>/clear")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def clear_connection(conn_id: str):
     """Wipe every watch event this connection imported, without removing the
     connection itself. The cursor is kept so the cleared history isn't re-pulled."""
@@ -281,7 +302,7 @@ def clear_connection(conn_id: str):
 
 
 @bp.delete("/connections/<conn_id>")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def delete_connection(conn_id: str):
     user = current_user()
     execute("DELETE FROM source_connections WHERE id = %s AND household_id = %s",
@@ -290,7 +311,7 @@ def delete_connection(conn_id: str):
 
 
 @bp.post("/connections/trakt/device-code")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def trakt_device_code():
     """Start the Trakt device flow and return the short user code + device code.
 
@@ -319,7 +340,7 @@ def trakt_device_code():
 
 
 @bp.post("/connections/trakt/device-token")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def trakt_device_token():
     """Poll the Trakt device flow during the add-connection form.
 
@@ -340,7 +361,7 @@ def trakt_device_token():
 
 
 @bp.post("/connections/<conn_id>/trakt-authorize")
-@require_perm("ingest.write")
+@require_perm("connections.manage")
 def trakt_authorize_existing(conn_id: str):
     """(Re)authorize an existing Trakt connection via the device flow.
 
@@ -687,6 +708,24 @@ def mark_season_watched(title_id: str, season: int):
     return jsonify({"ok": True, **result})
 
 
+def _removal_scope() -> list[str] | None:
+    """Profiles whose watch history the caller may remove from. With
+    ``catalog.manage`` this is the ``?profile=`` scope (default: the whole
+    household). Everyone else manages only their own profile: the household
+    scope narrows to it, and naming another profile returns ``None``."""
+    user = current_user()
+    if has_perm(user, "catalog.manage"):
+        return scope_user_ids()
+    profile = request.args.get("profile")
+    if profile and profile not in ("all", "household") and str(profile) != str(user["id"]):
+        return None
+    return [user["id"]]
+
+
+def _other_profile_forbidden():
+    return jsonify({"error": "forbidden", "needs": "catalog.manage"}), 403
+
+
 @bp.delete("/episodes/<episode_id>/watch")
 @require_perm("ingest.write")
 def remove_episode_watch(episode_id: str):
@@ -697,7 +736,10 @@ def remove_episode_watch(episode_id: str):
         date = dt.date.fromisoformat((request.args.get("date") or "").strip())
     except ValueError:
         return jsonify({"error": "valid date required"}), 400
-    result = delete_episode_watch(scope_user_ids(), episode_id, date)
+    scope = _removal_scope()
+    if scope is None:
+        return _other_profile_forbidden()
+    result = delete_episode_watch(scope, episode_id, date)
     if result.get("status") == "no_episode":
         return jsonify({"error": "episode not found"}), 404
     return jsonify({"ok": True, **result})
@@ -713,16 +755,20 @@ def remove_title_watch(title_id: str):
         date = dt.date.fromisoformat((request.args.get("date") or "").strip())
     except ValueError:
         return jsonify({"error": "valid date required"}), 400
-    result = delete_movie_watch(scope_user_ids(), title_id, date)
+    scope = _removal_scope()
+    if scope is None:
+        return _other_profile_forbidden()
+    result = delete_movie_watch(scope, title_id, date)
     return jsonify({"ok": True, **result})
 
 
 @bp.delete("/titles/<title_id>")
-@require_perm("ingest.write")
+@require_perm("catalog.manage")
 def delete_title_endpoint(title_id: str):
     """Expert-mode action: permanently remove a whole title (and every watch
     event referencing it) from the database, then rebuild affected aggregates.
-    The frontend gates the long-press that reaches this on ``prefs.expert``."""
+    Titles are shared by the household, so this is an admin action. The frontend
+    gates the long-press that reaches this on ``prefs.expert``."""
     result = delete_title(title_id)
     if result.get("status") == "no_title":
         return jsonify({"error": "title not found"}), 404
